@@ -1,4 +1,4 @@
-from typing import Iterable
+from typing import Iterable, cast
 
 from fastapi import Depends, File, UploadFile
 from iceaxe import DBConnection, delete, func, or_, select
@@ -14,7 +14,11 @@ from mountaineer import (
 from pydantic import BaseModel
 
 from situs import models
-from situs.utilities import StreetScheduleCsvParseError, StreetScheduleCsvParser
+from situs.utilities import (
+    LineCoordinateGistIndex,
+    StreetScheduleCsvParseError,
+    StreetScheduleCsvParser,
+)
 
 
 DEFAULT_PAGE_SIZE = 25
@@ -24,6 +28,11 @@ MAX_PAGE_SIZE = 100
 class CsvUploadException(APIException):
     status_code: int = 400
     detail: str = "Invalid street sweeping CSV"
+
+
+class CoordinateLookupException(APIException):
+    status_code: int = 400
+    detail: str = "Invalid latitude or longitude"
 
 
 class StreetSchedulePreview(BaseModel):
@@ -49,6 +58,11 @@ class StreetSchedulePreview(BaseModel):
     line_coordinate_count: int | None
 
 
+class StreetScheduleCoordinateMatch(StreetSchedulePreview):
+    line: str | None
+    line_coordinates: list[float] | None
+
+
 class StreetSchedulePage(BaseModel):
     rows: list[StreetSchedulePreview]
     total_count: int
@@ -59,6 +73,11 @@ class StreetSchedulePage(BaseModel):
 
 class StreetScheduleImportResult(BaseModel):
     imported_count: int
+
+
+class StreetScheduleCoordinateLookupResult(BaseModel):
+    row: StreetScheduleCoordinateMatch | None
+    indexed_count: int
 
 
 class StreetScheduleAdminRender(RenderBase):
@@ -109,6 +128,30 @@ def _preview_from_schedule(
     schedule: models.StreetSchedule,
 ) -> StreetSchedulePreview:
     return StreetSchedulePreview.model_validate(schedule, from_attributes=True)
+
+
+def _coordinate_match_from_schedule(
+    schedule: models.StreetSchedule,
+) -> StreetScheduleCoordinateMatch:
+    return StreetScheduleCoordinateMatch.model_validate(schedule, from_attributes=True)
+
+
+def locate_closest_street_schedule(
+    schedules: Iterable[models.StreetSchedule],
+    *,
+    latitude: float,
+    longitude: float,
+) -> StreetScheduleCoordinateLookupResult:
+    index = LineCoordinateGistIndex(schedules)
+    closest_schedule = index.closest(latitude, longitude)
+    return StreetScheduleCoordinateLookupResult(
+        row=(
+            _coordinate_match_from_schedule(closest_schedule)
+            if closest_schedule is not None
+            else None
+        ),
+        indexed_count=index.indexed_count,
+    )
 
 
 def _page_from_render(page: StreetSchedulePage) -> StreetScheduleAdminRender:
@@ -223,3 +266,23 @@ class StreetScheduleAdminController(ControllerBase):
             page=page,
             page_size=page_size,
         )
+
+    @passthrough(exception_models=[CoordinateLookupException])
+    async def find_closest_schedule(
+        self,
+        latitude: float,
+        longitude: float,
+        session: DBConnection = Depends(DatabaseDependencies.get_db_connection),
+    ) -> StreetScheduleCoordinateLookupResult:
+        records = cast(
+            list[models.StreetSchedule],
+            await session.exec(select(models.StreetSchedule)),
+        )
+        try:
+            return locate_closest_street_schedule(
+                records,
+                latitude=latitude,
+                longitude=longitude,
+            )
+        except ValueError as exc:
+            raise CoordinateLookupException(detail=str(exc)) from exc

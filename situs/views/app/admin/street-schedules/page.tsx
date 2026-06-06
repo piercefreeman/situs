@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
+import type { StreetScheduleCoordinateLookupResult } from "../../../_server/controllers";
 import { useServer } from "./_server/useServer";
 
 type TableState = {
@@ -25,6 +26,11 @@ const StreetScheduleAdmin = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+  const [latitudeText, setLatitudeText] = useState("37.7775");
+  const [longitudeText, setLongitudeText] = useState("-122.4163");
+  const [lookupResult, setLookupResult] =
+    useState<StreetScheduleCoordinateLookupResult | null>(null);
   const [statusText, setStatusText] = useState("");
   const [errorText, setErrorText] = useState("");
 
@@ -39,6 +45,11 @@ const StreetScheduleAdmin = () => {
     tableState.page * tableState.page_size,
     tableState.total_count,
   );
+  const lookupRow = lookupResult?.row ?? null;
+  const coordinateSample = lookupRow?.line_coordinates
+    ?.slice(0, 4)
+    .map((coordinate) => coordinate.toFixed(6))
+    .join(", ");
 
   const selectedFileLabel = useMemo(() => {
     if (!selectedFile) {
@@ -100,6 +111,45 @@ const StreetScheduleAdmin = () => {
     }
   };
 
+  const runCoordinateLookup = async () => {
+    const latitude = Number(latitudeText);
+    const longitude = Number(longitudeText);
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      setErrorText(
+        "Enter a latitude between -90 and 90 and longitude between -180 and 180.",
+      );
+      return;
+    }
+
+    setIsLocating(true);
+    setStatusText("");
+    setErrorText("");
+    try {
+      const response = await serverState.find_closest_schedule({
+        latitude,
+        longitude,
+      });
+      setLookupResult(response.passthrough);
+      setStatusText(
+        response.passthrough.row
+          ? `Closest street: ${response.passthrough.row.corridor}`
+          : "No street rows with line coordinates are indexed",
+      );
+    } catch (error) {
+      setLookupResult(null);
+      setErrorText(error instanceof Error ? error.message : "Lookup failed");
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gray-50 px-6 py-8 text-gray-900">
       <div className="mx-auto max-w-7xl">
@@ -151,7 +201,7 @@ const StreetScheduleAdmin = () => {
           </div>
         </div>
 
-        <div className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)]">
+        <div className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(360px,440px)_minmax(360px,440px)]">
           <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-3 sm:flex-row">
               <div className="relative flex-1">
@@ -189,6 +239,57 @@ const StreetScheduleAdmin = () => {
                 type="button"
               >
                 {isSearching ? "Searching" : "Search"}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <label className="grid gap-1 text-xs font-medium text-gray-600">
+                Latitude
+                <input
+                  className="h-11 rounded-lg border border-gray-200 px-3 text-sm tabular-nums text-gray-900 outline-none transition focus:border-gray-400 focus:ring-2 focus:ring-gray-200"
+                  inputMode="decimal"
+                  max={90}
+                  min={-90}
+                  onChange={(event) => setLatitudeText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      void runCoordinateLookup();
+                    }
+                  }}
+                  placeholder="37.7775"
+                  step="any"
+                  type="number"
+                  value={latitudeText}
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-medium text-gray-600">
+                Longitude
+                <input
+                  className="h-11 rounded-lg border border-gray-200 px-3 text-sm tabular-nums text-gray-900 outline-none transition focus:border-gray-400 focus:ring-2 focus:ring-gray-200"
+                  inputMode="decimal"
+                  max={180}
+                  min={-180}
+                  onChange={(event) => setLongitudeText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      void runCoordinateLookup();
+                    }
+                  }}
+                  placeholder="-122.4163"
+                  step="any"
+                  type="number"
+                  value={longitudeText}
+                />
+              </label>
+              <button
+                className="inline-flex h-11 items-center justify-center self-end rounded-lg bg-gray-950 px-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isLocating}
+                onClick={() => void runCoordinateLookup()}
+                type="button"
+              >
+                {isLocating ? "Finding" : "Find"}
               </button>
             </div>
           </div>
@@ -246,6 +347,72 @@ const StreetScheduleAdmin = () => {
             }`}
           >
             {errorText || statusText}
+          </div>
+        )}
+
+        {lookupResult && (
+          <div className="mb-6 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <div className="text-sm font-semibold text-gray-950">
+                  Closest Coordinate Match
+                </div>
+                <div className="mt-1 text-sm text-gray-500">
+                  Indexed {lookupResult.indexed_count.toLocaleString()} street
+                  line records
+                </div>
+              </div>
+              {lookupRow && (
+                <div className="text-sm tabular-nums text-gray-500">
+                  CNN {lookupRow.cnn} / Block {lookupRow.block_sweep_id}
+                </div>
+              )}
+            </div>
+
+            {lookupRow ? (
+              <div className="grid gap-4 text-sm md:grid-cols-4">
+                <div>
+                  <div className="text-xs font-medium text-gray-500">
+                    Corridor
+                  </div>
+                  <div className="mt-1 font-medium text-gray-950">
+                    {lookupRow.corridor}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-gray-500">
+                    Limits
+                  </div>
+                  <div className="mt-1 text-gray-900">{lookupRow.limits}</div>
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-gray-500">
+                    Schedule
+                  </div>
+                  <div className="mt-1 text-gray-900">
+                    {lookupRow.full_name}, {lookupRow.from_hour}:00-
+                    {lookupRow.to_hour}:00
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-gray-500">
+                    Line Coordinates
+                  </div>
+                  <div className="mt-1 text-gray-900">
+                    {lookupRow.line_coordinate_count ?? 0} points
+                  </div>
+                  {coordinateSample && (
+                    <div className="mt-1 text-xs tabular-nums text-gray-500">
+                      {coordinateSample}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="text-sm text-gray-500">
+                No imported street schedule rows have line coordinates.
+              </div>
+            )}
           </div>
         )}
 

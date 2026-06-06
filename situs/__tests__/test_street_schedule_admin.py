@@ -6,6 +6,7 @@ import pytest
 
 from situs import models
 from situs.controllers.street_schedule_admin import _search_condition
+from situs.controllers.street_schedule_admin import locate_closest_street_schedule
 from situs.utilities import (
     StreetScheduleCsvParseError,
     StreetScheduleCsvParser,
@@ -100,3 +101,60 @@ def test_street_schedule_search_condition_uses_iceaxe_query_builder():
     assert '"street_schedule"."corridor" ILIKE $1' in query
     assert 'cast("street_schedule"."cnn" as character varying) ILIKE' in query
     assert variables == ["%Market%"] * 10
+
+
+def test_locate_closest_street_schedule_returns_record_context():
+    south = models.StreetSchedule(
+        id=1,
+        cnn=8753101,
+        corridor="South St",
+        limits="A - B",
+        cnn_right_left="L",
+        full_name="Tuesday",
+        week_day="Tues",
+        from_hour=5,
+        to_hour=6,
+        week1=True,
+        week2=True,
+        week3=True,
+        week4=True,
+        week5=True,
+        holidays=False,
+        block_sweep_id=1640782,
+        line="LINESTRING (-122.42 37.77, -122.41 37.77)",
+        line_coordinates=[-122.42, 37.77, -122.41, 37.77],
+        line_coordinate_count=2,
+    )
+    north = models.StreetSchedule(
+        id=2,
+        cnn=8753102,
+        corridor="North St",
+        limits="C - D",
+        cnn_right_left="R",
+        full_name="Wednesday",
+        week_day="Wed",
+        from_hour=6,
+        to_hour=7,
+        week1=True,
+        week2=True,
+        week3=True,
+        week4=True,
+        week5=True,
+        holidays=False,
+        block_sweep_id=1640783,
+        line="LINESTRING (-122.42 37.78, -122.41 37.78)",
+        line_coordinates=[-122.42, 37.78, -122.41, 37.78],
+        line_coordinate_count=2,
+    )
+
+    result = locate_closest_street_schedule(
+        [south, north],
+        latitude=37.7798,
+        longitude=-122.415,
+    )
+
+    assert result.indexed_count == 2
+    assert result.row is not None
+    assert result.row.id == 2
+    assert result.row.corridor == "North St"
+    assert result.row.line_coordinates == [-122.42, 37.78, -122.41, 37.78]
