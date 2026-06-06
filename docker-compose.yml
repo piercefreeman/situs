@@ -1,0 +1,34 @@
+services:
+  webapp:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    depends_on:
+      - postgres
+    ports:
+      - "5006:5006"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: situs
+      POSTGRES_PASSWORD: mysecretpassword
+      POSTGRES_DB: situs_db
+      ENVIRONMENT: development
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - .:/usr/src/app
+      - /usr/src/app/situs/views/node_modules
+
+  postgres:
+    image: postgres:latest
+    environment:
+      POSTGRES_USER: situs
+      POSTGRES_PASSWORD: mysecretpassword
+      POSTGRES_DB: situs_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - situs_postgres_data:/var/lib/postgresql
+
+volumes:
+  situs_postgres_data:

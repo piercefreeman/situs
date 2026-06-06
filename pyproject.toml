@@ -1,0 +1,42 @@
+[project]
+name = "situs"
+version = "0.1.0"
+description = ""
+authors = [{ name = "", email = "pierce@pretrained.fm" }]
+readme = "README.md"
+requires-python = ">=3.11,<4.0"
+
+dependencies = [
+    
+    "mountaineer==0.11.2",
+    
+    "iceaxe>=0.5.0"
+]
+
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.5",
+    "pytest-asyncio>=0.26.0",
+    "ruff>=0.11.9",
+    "ty>=0.0.26",
+]
+
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-data]
+situs = [
+    "views/**/*"
+]
+
+[tool.ty.src]
+include = ["situs"]
+
+[project.scripts]
+runserver = "situs.cli:runserver"
+watch = "situs.cli:watch"
+build = "situs.cli:build"
+createdb = "situs.cli:createdb"

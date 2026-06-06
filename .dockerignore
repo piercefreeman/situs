@@ -1,0 +1,31 @@
+.git
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# Local Python artifacts
+.venv
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ty/
+
+# Local frontend artifacts
+node_modules/
+situs/views/node_modules/
+situs/views/_metadata/
+situs/views/_server/
+situs/views/_ssr/
+situs/views/_static/
+situs/views/.watchdog.lock
+
+# Build and coverage outputs
+build/
+dist/
+htmlcov/
+.coverage
+.coverage.*
