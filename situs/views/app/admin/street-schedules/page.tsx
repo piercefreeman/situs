@@ -215,6 +215,12 @@ const StreetScheduleAdmin = () => {
             <h1 className="text-3xl font-semibold tracking-normal">
               Street Schedule Admin
             </h1>
+            <a
+              className="mt-3 inline-flex items-center text-sm font-medium text-gray-600 hover:text-gray-950"
+              href={serverState.linkGenerator.streetScheduleMapController({})}
+            >
+              Open Map Debug
+            </a>
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
             <div className="border-l border-gray-200 pl-4">

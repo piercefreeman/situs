@@ -15,6 +15,12 @@ const Home = () => {
         >
           Street Schedule Admin
         </a>
+        <a
+          className="mb-4 ml-3 inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
+          href={serverState.linkGenerator.streetScheduleMapController({})}
+        >
+          Street Schedule Map
+        </a>
         
         <button
           className="mb-8 ml-3 inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
