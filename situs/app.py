@@ -5,6 +5,7 @@ from mountaineer.render import LinkAttribute, Metadata
 
 from situs.controllers.detail import DetailController
 from situs.controllers.home import HomeController
+from situs.controllers.street_schedule_admin import StreetScheduleAdminController
 
 from situs.config import AppConfig
 
@@ -23,3 +24,4 @@ controller = AppController(
 
 controller.register(HomeController())
 controller.register(DetailController())
+controller.register(StreetScheduleAdminController())

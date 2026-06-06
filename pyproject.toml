@@ -7,10 +7,9 @@ readme = "README.md"
 requires-python = ">=3.11,<4.0"
 
 dependencies = [
-    
     "mountaineer==0.11.2",
-    
-    "iceaxe>=0.5.0"
+    "iceaxe>=0.5.0",
+    "python-multipart>=0.0.32",
 ]
 
 
@@ -40,3 +39,4 @@ runserver = "situs.cli:runserver"
 watch = "situs.cli:watch"
 build = "situs.cli:build"
 createdb = "situs.cli:createdb"
+migrate = "situs.cli:migrate"

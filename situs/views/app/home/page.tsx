@@ -9,9 +9,15 @@ const Home = () => {
     <div className="min-h-screen bg-gray-50 p-8">
       <div className="mx-auto max-w-3xl">
         <h1 className="mb-8 text-4xl font-light tracking-tight text-gray-900">Tasks</h1>
+        <a
+          className="mb-4 inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900"
+          href={serverState.linkGenerator.streetScheduleAdminController({})}
+        >
+          Street Schedule Admin
+        </a>
         
         <button
-          className="mb-8 inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+          className="mb-8 ml-3 inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           onClick={async () => {
             await serverState.new_detail({
               signal: undefined,
