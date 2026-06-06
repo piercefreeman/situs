@@ -23,6 +23,7 @@ from situs.utilities import (
 
 DEFAULT_PAGE_SIZE = 25
 MAX_PAGE_SIZE = 100
+MAX_CLOSEST_STREET_DISTANCE_METERS = 25.0
 
 
 class CsvUploadException(APIException):
@@ -80,6 +81,8 @@ class StreetScheduleCoordinateLookupResult(BaseModel):
     indexed_count: int
     indexed_path_count: int
     relative_direction: str | None
+    distance_meters: float | None
+    max_distance_meters: float
 
 
 class StreetScheduleAdminRender(RenderBase):
@@ -143,17 +146,25 @@ def locate_closest_street_schedule(
     *,
     latitude: float,
     longitude: float,
+    max_distance_meters: float = MAX_CLOSEST_STREET_DISTANCE_METERS,
 ) -> StreetScheduleCoordinateLookupResult:
     index = LineCoordinateGistIndex(schedules)
-    closest_schedules = index.closest(latitude, longitude)
-    if closest_schedules is None:
+    closest_match = index.closest_match(
+        latitude,
+        longitude,
+        max_distance_meters=max_distance_meters,
+    )
+    if closest_match is None:
         return StreetScheduleCoordinateLookupResult(
             rows=[],
             indexed_count=index.indexed_count,
             indexed_path_count=index.indexed_path_count,
             relative_direction=None,
+            distance_meters=None,
+            max_distance_meters=max_distance_meters,
         )
 
+    closest_schedules = closest_match.records
     return StreetScheduleCoordinateLookupResult(
         rows=[
             _coordinate_match_from_schedule(schedule) for schedule in closest_schedules
@@ -165,6 +176,8 @@ def locate_closest_street_schedule(
             latitude,
             longitude,
         ),
+        distance_meters=closest_match.distance_meters,
+        max_distance_meters=max_distance_meters,
     )
 
 

@@ -177,6 +177,46 @@ def test_locate_closest_street_schedule_returns_path_records_and_direction():
     assert result.indexed_count == 3
     assert result.indexed_path_count == 2
     assert result.relative_direction == "North"
+    assert result.distance_meters is not None
+    assert result.distance_meters < result.max_distance_meters
+    assert result.max_distance_meters == 25.0
     assert [row.id for row in result.rows] == [1, 2]
     assert result.rows[0].corridor == "North St"
     assert result.rows[0].line_coordinates == [-122.42, 37.78, -122.41, 37.78]
+
+
+def test_locate_closest_street_schedule_rejects_match_past_max_distance():
+    schedule = models.StreetSchedule(
+        id=1,
+        cnn=8753101,
+        corridor="North St",
+        limits="A - B",
+        cnn_right_left="L",
+        full_name="Tuesday",
+        week_day="Tues",
+        from_hour=5,
+        to_hour=6,
+        week1=True,
+        week2=True,
+        week3=True,
+        week4=True,
+        week5=True,
+        holidays=False,
+        block_sweep_id=1640782,
+        line="LINESTRING (-122.42 37.78, -122.41 37.78)",
+        line_coordinates=[-122.42, 37.78, -122.41, 37.78],
+        line_coordinate_count=2,
+    )
+
+    result = locate_closest_street_schedule(
+        [schedule],
+        latitude=37.7803,
+        longitude=-122.415,
+    )
+
+    assert result.indexed_count == 1
+    assert result.indexed_path_count == 1
+    assert result.rows == []
+    assert result.relative_direction is None
+    assert result.distance_meters is None
+    assert result.max_distance_meters == 25.0

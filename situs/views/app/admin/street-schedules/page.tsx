@@ -25,6 +25,9 @@ const relativeDirectionMatches: Record<string, string[]> = {
 const normalizeDirection = (value: string | null | undefined) =>
   value?.replace(/\s+/g, "").toLowerCase() ?? "";
 
+const formatMeters = (value: number) =>
+  value >= 10 ? `${Math.round(value)}m` : `${value.toFixed(1)}m`;
+
 const isSideMatch = (
   blockSide: string | null,
   relativeDirection: string | null,
@@ -87,6 +90,17 @@ const StreetScheduleAdmin = () => {
     ?.slice(0, 4)
     .map((coordinate) => coordinate.toFixed(6))
     .join(", ");
+  const lookupDistanceLabel =
+    lookupResult?.distance_meters != null
+      ? formatMeters(lookupResult.distance_meters)
+      : null;
+  const lookupMaxDistanceLabel = lookupResult
+    ? formatMeters(lookupResult.max_distance_meters)
+    : "25m";
+  const lookupEmptyMessage =
+    lookupResult?.indexed_path_count && lookupResult.indexed_path_count > 0
+      ? `No indexed street path is within ${lookupMaxDistanceLabel} of this point.`
+      : "No imported street schedule rows have line coordinates.";
 
   const selectedFileLabel = useMemo(() => {
     if (!selectedFile) {
@@ -173,11 +187,18 @@ const StreetScheduleAdmin = () => {
         latitude,
         longitude,
       });
-      setLookupResult(response.passthrough);
+      const result = response.passthrough;
+      setLookupResult(result);
       setStatusText(
-        response.passthrough.rows.length
-          ? `Closest path: ${response.passthrough.rows[0].corridor}`
-          : "No street rows with line coordinates are indexed",
+        result.rows.length
+          ? `Closest path: ${result.rows[0].corridor} (${formatMeters(
+              result.distance_meters ?? 0,
+            )} away)`
+          : result.indexed_path_count > 0
+            ? `No street path within ${formatMeters(
+                result.max_distance_meters,
+              )} of this point`
+            : "No street rows with line coordinates are indexed",
       );
     } catch (error) {
       setLookupResult(null);
@@ -417,7 +438,7 @@ const StreetScheduleAdmin = () => {
             </div>
 
             {lookupRow ? (
-              <div className="grid gap-4 text-sm md:grid-cols-4">
+              <div className="grid gap-4 text-sm md:grid-cols-5">
                 <div>
                   <div className="text-xs font-medium text-gray-500">
                     Corridor
@@ -442,6 +463,14 @@ const StreetScheduleAdmin = () => {
                 </div>
                 <div>
                   <div className="text-xs font-medium text-gray-500">
+                    Distance
+                  </div>
+                  <div className="mt-1 text-gray-900">
+                    {lookupDistanceLabel ?? `>${lookupMaxDistanceLabel}`}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-gray-500">
                     Line Coordinates
                   </div>
                   <div className="mt-1 text-gray-900">
@@ -453,7 +482,7 @@ const StreetScheduleAdmin = () => {
                     </div>
                   )}
                 </div>
-                <div className="md:col-span-4">
+                <div className="md:col-span-5">
                   <div className="mb-2 text-xs font-medium text-gray-500">
                     Side-Matched Schedules
                   </div>
@@ -485,7 +514,7 @@ const StreetScheduleAdmin = () => {
               </div>
             ) : (
               <div className="text-sm text-gray-500">
-                No imported street schedule rows have line coordinates.
+                {lookupEmptyMessage}
               </div>
             )}
           </div>

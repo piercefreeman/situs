@@ -49,6 +49,25 @@ def test_line_coordinate_gist_index_returns_closest_table_records():
     assert index.closest(37.7798, -122.415) == (north,)
 
 
+def test_line_coordinate_gist_index_can_reject_matches_past_max_distance():
+    street = _schedule(
+        "Street",
+        [-122.42, 37.77, -122.41, 37.77],
+    )
+
+    index = LineCoordinateGistIndex([street])
+    close_match = index.closest_match(
+        37.7702,
+        -122.415,
+        max_distance_meters=25,
+    )
+
+    assert close_match is not None
+    assert close_match.records == (street,)
+    assert close_match.distance_meters < 25
+    assert index.closest(37.7703, -122.415, max_distance_meters=25) is None
+
+
 def test_line_coordinate_gist_index_returns_all_records_for_closest_path():
     weekday = _schedule(
         "Shared path weekday",

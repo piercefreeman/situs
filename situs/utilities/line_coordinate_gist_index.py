@@ -111,6 +111,12 @@ class _GistNode(Generic[RecordT]):
         return bool(self.entries)
 
 
+@dataclass(frozen=True)
+class LineCoordinateGistMatch(Generic[RecordT]):
+    records: tuple[RecordT, ...]
+    distance_meters: float
+
+
 class LineCoordinateGistIndex(Generic[RecordT]):
     """
     In-memory GiST/R-tree style index for records with LINESTRING coordinates.
@@ -160,18 +166,43 @@ class LineCoordinateGistIndex(Generic[RecordT]):
     def indexed_path_count(self) -> int:
         return len(self._entries)
 
-    def closest(self, latitude: float, longitude: float) -> tuple[RecordT, ...] | None:
+    def closest(
+        self,
+        latitude: float,
+        longitude: float,
+        *,
+        max_distance_meters: float | None = None,
+    ) -> tuple[RecordT, ...] | None:
         """
         Return all records on the closest indexed path to `latitude, longitude`.
         """
 
+        match = self.closest_match(
+            latitude,
+            longitude,
+            max_distance_meters=max_distance_meters,
+        )
+        return match.records if match is not None else None
+
+    def closest_match(
+        self,
+        latitude: float,
+        longitude: float,
+        *,
+        max_distance_meters: float | None = None,
+    ) -> LineCoordinateGistMatch[RecordT] | None:
+        """
+        Return the closest indexed path and its exact point-to-line distance.
+        """
+
         query_latitude = _validate_latitude(latitude)
         query_longitude = _validate_longitude(longitude)
+        distance_cutoff = _validate_max_distance_meters(max_distance_meters)
         if self._root is None:
             return None
 
         best_entry: _GistEntry[RecordT] | None = None
-        best_distance = inf
+        best_distance = distance_cutoff if distance_cutoff is not None else inf
         next_queue_index = count()
         queue: list[tuple[float, int, _GistNode[RecordT]]] = [
             (0.0, next(next_queue_index), self._root)
@@ -219,7 +250,13 @@ class LineCoordinateGistIndex(Generic[RecordT]):
                         (child_lower_bound, next(next_queue_index), child),
                     )
 
-        return best_entry.records if best_entry is not None else None
+        if best_entry is None:
+            return None
+
+        return LineCoordinateGistMatch(
+            records=best_entry.records,
+            distance_meters=best_distance,
+        )
 
     def relative_cardinal_direction(
         self,
@@ -518,6 +555,16 @@ def _validate_longitude(value: float) -> float:
     if not isfinite(longitude) or longitude < -180 or longitude > 180:
         raise ValueError("longitude must be a finite value between -180 and 180")
     return longitude
+
+
+def _validate_max_distance_meters(value: float | None) -> float | None:
+    if value is None:
+        return None
+
+    distance = float(value)
+    if not isfinite(distance) or distance < 0:
+        raise ValueError("max_distance_meters must be a non-negative finite value")
+    return distance
 
 
 def _clamp(value: float, lower: float, upper: float) -> float:
