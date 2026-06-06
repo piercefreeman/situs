@@ -3,11 +3,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from heapq import heappop, heappush
 from itertools import count
-from math import cos, hypot, inf, isfinite, radians
+from math import atan2, cos, degrees, hypot, inf, isfinite, radians
 from typing import Generic, Iterable, Protocol, Sequence, TypeVar
 
 
 EARTH_RADIUS_METERS = 6_371_008.8
+CARDINAL_DIRECTIONS = (
+    "East",
+    "NorthEast",
+    "North",
+    "NorthWest",
+    "West",
+    "SouthWest",
+    "South",
+    "SouthEast",
+)
 
 
 class LineCoordinateRecord(Protocol):
@@ -84,7 +94,7 @@ class _BoundingBox:
 
 @dataclass(frozen=True)
 class _GistEntry(Generic[RecordT]):
-    record: RecordT
+    records: tuple[RecordT, ...]
     points: tuple[_Point, ...]
     bbox: _BoundingBox
     sequence_index: int
@@ -108,7 +118,8 @@ class LineCoordinateGistIndex(Generic[RecordT]):
     The table parser stores coordinates as a flat `[longitude, latitude, ...]`
     list. This index stores each record's minimum bounding rectangle in a packed
     tree, then computes exact point-to-linestring distance only for candidates
-    whose boxes can still beat the current closest record.
+    whose boxes can still beat the current closest path. Multiple records with
+    the exact same coordinate path share one indexed entry.
     """
 
     def __init__(
@@ -122,22 +133,36 @@ class LineCoordinateGistIndex(Generic[RecordT]):
 
         self.max_node_size = max_node_size
 
-        entries: list[_GistEntry[RecordT]] = []
+        records_by_path: dict[tuple[float, ...], list[RecordT]] = {}
+        sequence_by_path: dict[tuple[float, ...], int] = {}
         for index, record in enumerate(records):
-            entry = self._entry_from_record(index, record)
-            if entry is not None:
-                entries.append(entry)
+            coordinates = record.line_coordinates
+            if not coordinates:
+                continue
+
+            path_key = _path_key(coordinates)
+            records_by_path.setdefault(path_key, []).append(record)
+            sequence_by_path.setdefault(path_key, index)
+
+        entries = [
+            self._entry_from_path(path_key, grouped_records, sequence_by_path[path_key])
+            for path_key, grouped_records in records_by_path.items()
+        ]
 
         self._entries = tuple(entries)
         self._root = self._build_tree(self._entries)
 
     @property
     def indexed_count(self) -> int:
+        return sum(len(entry.records) for entry in self._entries)
+
+    @property
+    def indexed_path_count(self) -> int:
         return len(self._entries)
 
-    def closest(self, latitude: float, longitude: float) -> RecordT | None:
+    def closest(self, latitude: float, longitude: float) -> tuple[RecordT, ...] | None:
         """
-        Return the indexed record whose line is closest to `latitude, longitude`.
+        Return all records on the closest indexed path to `latitude, longitude`.
         """
 
         query_latitude = _validate_latitude(latitude)
@@ -194,20 +219,44 @@ class LineCoordinateGistIndex(Generic[RecordT]):
                         (child_lower_bound, next(next_queue_index), child),
                     )
 
-        return best_entry.record if best_entry is not None else None
+        return best_entry.records if best_entry is not None else None
 
-    def _entry_from_record(
+    def relative_cardinal_direction(
         self,
-        sequence_index: int,
         record: RecordT,
-    ) -> _GistEntry[RecordT] | None:
+        latitude: float,
+        longitude: float,
+    ) -> str | None:
+        """
+        Return the `block_side`-style direction of a point relative to a record.
+        """
+
+        query_latitude = _validate_latitude(latitude)
+        query_longitude = _validate_longitude(longitude)
         coordinates = record.line_coordinates
         if not coordinates:
             return None
 
         points = _points_from_line_coordinates(coordinates)
+        offset_x, offset_y, distance = _nearest_linestring_offset_meters(
+            points=points,
+            query_latitude=query_latitude,
+            query_longitude=query_longitude,
+        )
+        if distance == 0:
+            return None
+
+        return _cardinal_direction_from_offset(offset_x=offset_x, offset_y=offset_y)
+
+    def _entry_from_path(
+        self,
+        path_key: tuple[float, ...],
+        records: Sequence[RecordT],
+        sequence_index: int,
+    ) -> _GistEntry[RecordT]:
+        points = _points_from_line_coordinates(path_key)
         return _GistEntry(
-            record=record,
+            records=tuple(records),
             points=points,
             bbox=_BoundingBox.from_points(points),
             sequence_index=sequence_index,
@@ -302,6 +351,11 @@ def _points_from_line_coordinates(coordinates: Sequence[float]) -> tuple[_Point,
     return tuple(points)
 
 
+def _path_key(coordinates: Sequence[float]) -> tuple[float, ...]:
+    _points_from_line_coordinates(coordinates)
+    return tuple(float(coordinate) for coordinate in coordinates)
+
+
 def _linestring_distance_meters(
     *,
     points: Sequence[_Point],
@@ -327,6 +381,39 @@ def _linestring_distance_meters(
     )
 
 
+def _nearest_linestring_offset_meters(
+    *,
+    points: Sequence[_Point],
+    query_latitude: float,
+    query_longitude: float,
+) -> tuple[float, float, float]:
+    if len(points) == 1:
+        point_x, point_y = _project_to_query_meters(
+            query_latitude=query_latitude,
+            query_longitude=query_longitude,
+            latitude=points[0].latitude,
+            longitude=points[0].longitude,
+        )
+        return -point_x, -point_y, hypot(point_x, point_y)
+
+    best_offset_x = 0.0
+    best_offset_y = 0.0
+    best_distance = inf
+    for start, end in zip(points, points[1:]):
+        offset_x, offset_y, distance = _segment_offset_meters(
+            start=start,
+            end=end,
+            query_latitude=query_latitude,
+            query_longitude=query_longitude,
+        )
+        if distance < best_distance:
+            best_offset_x = offset_x
+            best_offset_y = offset_y
+            best_distance = distance
+
+    return best_offset_x, best_offset_y, best_distance
+
+
 def _segment_distance_meters(
     *,
     start: _Point,
@@ -334,6 +421,22 @@ def _segment_distance_meters(
     query_latitude: float,
     query_longitude: float,
 ) -> float:
+    _, _, distance = _segment_offset_meters(
+        start=start,
+        end=end,
+        query_latitude=query_latitude,
+        query_longitude=query_longitude,
+    )
+    return distance
+
+
+def _segment_offset_meters(
+    *,
+    start: _Point,
+    end: _Point,
+    query_latitude: float,
+    query_longitude: float,
+) -> tuple[float, float, float]:
     start_x, start_y = _project_to_query_meters(
         query_latitude=query_latitude,
         query_longitude=query_longitude,
@@ -351,7 +454,7 @@ def _segment_distance_meters(
     segment_length_squared = segment_x**2 + segment_y**2
 
     if segment_length_squared == 0:
-        return hypot(start_x, start_y)
+        return -start_x, -start_y, hypot(start_x, start_y)
 
     projected_fraction = (
         -(start_x * segment_x + start_y * segment_y) / segment_length_squared
@@ -359,7 +462,16 @@ def _segment_distance_meters(
     projected_fraction = _clamp(projected_fraction, 0.0, 1.0)
     closest_x = start_x + projected_fraction * segment_x
     closest_y = start_y + projected_fraction * segment_y
-    return hypot(closest_x, closest_y)
+    return -closest_x, -closest_y, hypot(closest_x, closest_y)
+
+
+def _cardinal_direction_from_offset(*, offset_x: float, offset_y: float) -> str | None:
+    if offset_x == 0 and offset_y == 0:
+        return None
+
+    angle = (degrees(atan2(offset_y, offset_x)) + 360) % 360
+    direction_index = int((angle + 22.5) // 45) % len(CARDINAL_DIRECTIONS)
+    return CARDINAL_DIRECTIONS[direction_index]
 
 
 def _projected_distance_meters(

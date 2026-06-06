@@ -103,11 +103,11 @@ def test_street_schedule_search_condition_uses_iceaxe_query_builder():
     assert variables == ["%Market%"] * 10
 
 
-def test_locate_closest_street_schedule_returns_record_context():
-    south = models.StreetSchedule(
+def test_locate_closest_street_schedule_returns_path_records_and_direction():
+    weekday = models.StreetSchedule(
         id=1,
         cnn=8753101,
-        corridor="South St",
+        corridor="North St",
         limits="A - B",
         cnn_right_left="L",
         full_name="Tuesday",
@@ -121,15 +121,15 @@ def test_locate_closest_street_schedule_returns_record_context():
         week5=True,
         holidays=False,
         block_sweep_id=1640782,
-        line="LINESTRING (-122.42 37.77, -122.41 37.77)",
-        line_coordinates=[-122.42, 37.77, -122.41, 37.77],
+        line="LINESTRING (-122.42 37.78, -122.41 37.78)",
+        line_coordinates=[-122.42, 37.78, -122.41, 37.78],
         line_coordinate_count=2,
     )
-    north = models.StreetSchedule(
+    weekend = models.StreetSchedule(
         id=2,
         cnn=8753102,
         corridor="North St",
-        limits="C - D",
+        limits="A - B",
         cnn_right_left="R",
         full_name="Wednesday",
         week_day="Wed",
@@ -146,15 +146,37 @@ def test_locate_closest_street_schedule_returns_record_context():
         line_coordinates=[-122.42, 37.78, -122.41, 37.78],
         line_coordinate_count=2,
     )
+    south = models.StreetSchedule(
+        id=3,
+        cnn=8753103,
+        corridor="South St",
+        limits="C - D",
+        cnn_right_left="L",
+        full_name="Friday",
+        week_day="Fri",
+        from_hour=8,
+        to_hour=9,
+        week1=True,
+        week2=True,
+        week3=True,
+        week4=True,
+        week5=True,
+        holidays=False,
+        block_sweep_id=1640784,
+        line="LINESTRING (-122.42 37.77, -122.41 37.77)",
+        line_coordinates=[-122.42, 37.77, -122.41, 37.77],
+        line_coordinate_count=2,
+    )
 
     result = locate_closest_street_schedule(
-        [south, north],
-        latitude=37.7798,
+        [weekday, weekend, south],
+        latitude=37.7802,
         longitude=-122.415,
     )
 
-    assert result.indexed_count == 2
-    assert result.row is not None
-    assert result.row.id == 2
-    assert result.row.corridor == "North St"
-    assert result.row.line_coordinates == [-122.42, 37.78, -122.41, 37.78]
+    assert result.indexed_count == 3
+    assert result.indexed_path_count == 2
+    assert result.relative_direction == "North"
+    assert [row.id for row in result.rows] == [1, 2]
+    assert result.rows[0].corridor == "North St"
+    assert result.rows[0].line_coordinates == [-122.42, 37.78, -122.41, 37.78]

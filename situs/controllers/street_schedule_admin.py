@@ -76,8 +76,10 @@ class StreetScheduleImportResult(BaseModel):
 
 
 class StreetScheduleCoordinateLookupResult(BaseModel):
-    row: StreetScheduleCoordinateMatch | None
+    rows: list[StreetScheduleCoordinateMatch]
     indexed_count: int
+    indexed_path_count: int
+    relative_direction: str | None
 
 
 class StreetScheduleAdminRender(RenderBase):
@@ -143,14 +145,26 @@ def locate_closest_street_schedule(
     longitude: float,
 ) -> StreetScheduleCoordinateLookupResult:
     index = LineCoordinateGistIndex(schedules)
-    closest_schedule = index.closest(latitude, longitude)
+    closest_schedules = index.closest(latitude, longitude)
+    if closest_schedules is None:
+        return StreetScheduleCoordinateLookupResult(
+            rows=[],
+            indexed_count=index.indexed_count,
+            indexed_path_count=index.indexed_path_count,
+            relative_direction=None,
+        )
+
     return StreetScheduleCoordinateLookupResult(
-        row=(
-            _coordinate_match_from_schedule(closest_schedule)
-            if closest_schedule is not None
-            else None
-        ),
+        rows=[
+            _coordinate_match_from_schedule(schedule) for schedule in closest_schedules
+        ],
         indexed_count=index.indexed_count,
+        indexed_path_count=index.indexed_path_count,
+        relative_direction=index.relative_cardinal_direction(
+            closest_schedules[0],
+            latitude,
+            longitude,
+        ),
     )
 
 

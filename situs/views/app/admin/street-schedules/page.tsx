@@ -11,6 +11,39 @@ type TableState = {
 };
 
 const weekLabels = ["W1", "W2", "W3", "W4", "W5"];
+const relativeDirectionMatches: Record<string, string[]> = {
+  north: ["north"],
+  northeast: ["northeast", "north", "east"],
+  east: ["east"],
+  southeast: ["southeast", "south", "east"],
+  south: ["south"],
+  southwest: ["southwest", "south", "west"],
+  west: ["west"],
+  northwest: ["northwest", "north", "west"],
+};
+
+const normalizeDirection = (value: string | null | undefined) =>
+  value?.replace(/\s+/g, "").toLowerCase() ?? "";
+
+const isSideMatch = (
+  blockSide: string | null,
+  relativeDirection: string | null,
+) => {
+  if (!relativeDirection) {
+    return true;
+  }
+
+  const normalizedBlockSide = normalizeDirection(blockSide);
+  if (!normalizedBlockSide) {
+    return false;
+  }
+
+  const normalizedRelativeDirection = normalizeDirection(relativeDirection);
+  const matchingSides = relativeDirectionMatches[normalizedRelativeDirection] ?? [
+    normalizedRelativeDirection,
+  ];
+  return matchingSides.includes(normalizedBlockSide);
+};
 
 const StreetScheduleAdmin = () => {
   const serverState = useServer();
@@ -45,7 +78,11 @@ const StreetScheduleAdmin = () => {
     tableState.page * tableState.page_size,
     tableState.total_count,
   );
-  const lookupRow = lookupResult?.row ?? null;
+  const lookupPathRows = lookupResult?.rows ?? [];
+  const lookupRows = lookupPathRows.filter((row) =>
+    isSideMatch(row.block_side, lookupResult?.relative_direction ?? null),
+  );
+  const lookupRow = lookupRows[0] ?? lookupPathRows[0] ?? null;
   const coordinateSample = lookupRow?.line_coordinates
     ?.slice(0, 4)
     .map((coordinate) => coordinate.toFixed(6))
@@ -138,8 +175,8 @@ const StreetScheduleAdmin = () => {
       });
       setLookupResult(response.passthrough);
       setStatusText(
-        response.passthrough.row
-          ? `Closest street: ${response.passthrough.row.corridor}`
+        response.passthrough.rows.length
+          ? `Closest path: ${response.passthrough.rows[0].corridor}`
           : "No street rows with line coordinates are indexed",
       );
     } catch (error) {
@@ -355,16 +392,20 @@ const StreetScheduleAdmin = () => {
             <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <div className="text-sm font-semibold text-gray-950">
-                  Closest Coordinate Match
+                  Closest Path Match
                 </div>
                 <div className="mt-1 text-sm text-gray-500">
-                  Indexed {lookupResult.indexed_count.toLocaleString()} street
-                  line records
+                  Indexed {lookupResult.indexed_count.toLocaleString()} rows
+                  across {lookupResult.indexed_path_count.toLocaleString()} paths
                 </div>
               </div>
               {lookupRow && (
-                <div className="text-sm tabular-nums text-gray-500">
-                  CNN {lookupRow.cnn} / Block {lookupRow.block_sweep_id}
+                <div className="text-right text-sm text-gray-500">
+                  <div>
+                    {lookupRows.length.toLocaleString()} side-matched of{" "}
+                    {lookupPathRows.length.toLocaleString()}
+                  </div>
+                  <div className="tabular-nums">CNN {lookupRow.cnn}</div>
                 </div>
               )}
             </div>
@@ -387,11 +428,10 @@ const StreetScheduleAdmin = () => {
                 </div>
                 <div>
                   <div className="text-xs font-medium text-gray-500">
-                    Schedule
+                    Relative Side
                   </div>
                   <div className="mt-1 text-gray-900">
-                    {lookupRow.full_name}, {lookupRow.from_hour}:00-
-                    {lookupRow.to_hour}:00
+                    {lookupResult.relative_direction ?? "On line"}
                   </div>
                 </div>
                 <div>
@@ -404,6 +444,35 @@ const StreetScheduleAdmin = () => {
                   {coordinateSample && (
                     <div className="mt-1 text-xs tabular-nums text-gray-500">
                       {coordinateSample}
+                    </div>
+                  )}
+                </div>
+                <div className="md:col-span-4">
+                  <div className="mb-2 text-xs font-medium text-gray-500">
+                    Side-Matched Schedules
+                  </div>
+                  {lookupRows.length > 0 ? (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {lookupRows.map((row) => (
+                        <div
+                          key={row.id}
+                          className="rounded border border-gray-200 bg-gray-50 px-3 py-2"
+                        >
+                          <div className="font-medium text-gray-950">
+                            {row.full_name}, {row.from_hour}:00-{row.to_hour}:00
+                          </div>
+                          <div className="mt-1 text-xs text-gray-500">
+                            {row.cnn_right_left}
+                            {row.block_side ? ` / ${row.block_side}` : ""} /
+                            Block {row.block_sweep_id}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">
+                      No schedules on this path match{" "}
+                      {lookupResult.relative_direction ?? "the relative side"}.
                     </div>
                   )}
                 </div>

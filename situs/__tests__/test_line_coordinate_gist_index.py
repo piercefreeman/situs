@@ -31,7 +31,7 @@ def _schedule(
     )
 
 
-def test_line_coordinate_gist_index_returns_closest_table_record():
+def test_line_coordinate_gist_index_returns_closest_table_records():
     south = _schedule(
         "South",
         [-122.42, 37.77, -122.41, 37.77],
@@ -44,8 +44,30 @@ def test_line_coordinate_gist_index_returns_closest_table_record():
     index = LineCoordinateGistIndex([south, north])
 
     assert index.indexed_count == 2
-    assert index.closest(37.7702, -122.415) is south
-    assert index.closest(37.7798, -122.415) is north
+    assert index.indexed_path_count == 2
+    assert index.closest(37.7702, -122.415) == (south,)
+    assert index.closest(37.7798, -122.415) == (north,)
+
+
+def test_line_coordinate_gist_index_returns_all_records_for_closest_path():
+    weekday = _schedule(
+        "Shared path weekday",
+        [-122.42, 37.77, -122.41, 37.77],
+    )
+    weekend = _schedule(
+        "Shared path weekend",
+        [-122.42, 37.77, -122.41, 37.77],
+    )
+    north = _schedule(
+        "North",
+        [-122.42, 37.78, -122.41, 37.78],
+    )
+
+    index = LineCoordinateGistIndex([weekday, weekend, north])
+
+    assert index.indexed_count == 3
+    assert index.indexed_path_count == 2
+    assert index.closest(37.7702, -122.415) == (weekday, weekend)
 
 
 def test_line_coordinate_gist_index_uses_exact_distance_to_line_segment():
@@ -60,7 +82,7 @@ def test_line_coordinate_gist_index_uses_exact_distance_to_line_segment():
 
     index = LineCoordinateGistIndex([nearby_endpoint, horizontal])
 
-    assert index.closest(37.0001, -122.25) is horizontal
+    assert index.closest(37.0001, -122.25) == (horizontal,)
 
 
 def test_line_coordinate_gist_index_skips_records_without_line_coordinates():
@@ -69,6 +91,7 @@ def test_line_coordinate_gist_index_skips_records_without_line_coordinates():
     index = LineCoordinateGistIndex([missing_line])
 
     assert index.indexed_count == 0
+    assert index.indexed_path_count == 0
     assert index.closest(37.77, -122.41) is None
 
 
@@ -77,3 +100,16 @@ def test_line_coordinate_gist_index_rejects_invalid_coordinate_shape():
 
     with pytest.raises(ValueError, match="longitude/latitude pairs"):
         LineCoordinateGistIndex([broken_line])
+
+
+def test_line_coordinate_gist_index_returns_relative_cardinal_direction():
+    east_west = _schedule(
+        "East-west",
+        [-122.50, 37.00, -122.00, 37.00],
+    )
+    index = LineCoordinateGistIndex([east_west])
+
+    assert index.relative_cardinal_direction(east_west, 37.001, -122.25) == "North"
+    assert index.relative_cardinal_direction(east_west, 36.999, -122.25) == "South"
+    assert index.relative_cardinal_direction(east_west, 37.001, -122.501) == "NorthWest"
+    assert index.relative_cardinal_direction(east_west, 37.0, -122.25) is None
